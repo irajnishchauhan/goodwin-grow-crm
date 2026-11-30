@@ -69,10 +69,20 @@ export async function POST(
     }
 
     const body = await req.json();
-    const content = body.content || body.comment;
-    const { versionNumber, isInternal } = body;
+    let content = body.content || body.comment || "";
+    const { versionNumber, isInternal, xPercent, yPercent, timecode } = body;
 
-    if (!content || !content.trim()) {
+    // Attach spatial coordinate annotations or video timecodes if provided
+    let annotationPrefix = "";
+    if (xPercent !== undefined && yPercent !== undefined) {
+      annotationPrefix += `[PIN:${Math.round(xPercent)}%,${Math.round(yPercent)}%] `;
+    }
+    if (timecode) {
+      annotationPrefix += `[TIMECODE:${timecode.trim()}] `;
+    }
+    content = `${annotationPrefix}${content}`.trim();
+
+    if (!content) {
       return NextResponse.json({ success: false, error: "Comment content cannot be empty" }, { status: 400 });
     }
 

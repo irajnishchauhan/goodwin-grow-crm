@@ -71,6 +71,10 @@ export function CollectionsClientView({
   const [selectedCollection, setSelectedCollection] = useState<CollectionItem | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("NEFT / RTGS");
+  const [pdcChequeNo, setPdcChequeNo] = useState("");
+  const [pdcBank, setPdcBank] = useState("HDFC Bank");
+  const [pdcDate, setPdcDate] = useState("");
+  const [pdcStatus, setPdcStatus] = useState<"PDC_RECEIVED" | "PDC_DEPOSITED" | "CLEARED" | "BOUNCED">("PDC_RECEIVED");
   const [scrapUnits, setScrapUnits] = useState("");
   const [scrapRate, setScrapRate] = useState("1800");
   const [newScrapUnits, setNewScrapUnits] = useState("");
@@ -122,7 +126,15 @@ export function CollectionsClientView({
   );
 
   const filteredCollections = collections.filter((c) => {
-    if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
+    if (statusFilter === "PDC") {
+      const isPdc =
+        c.paymentMode?.includes("PDC") ||
+        c.paymentMode?.includes("Cheque") ||
+        (c.followUpNotes && c.followUpNotes.includes("[PDC:"));
+      if (!isPdc) return false;
+    } else if (statusFilter !== "ALL" && c.status !== statusFilter) {
+      return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -182,17 +194,23 @@ export function CollectionsClientView({
     setIsSubmitting(true);
 
     try {
+      const isPdcOrCheque = paymentMode.includes("PDC") || paymentMode.includes("Cheque");
+      const pdcPayloadNote = isPdcOrCheque && pdcChequeNo
+        ? `[PDC: CHQ#${pdcChequeNo} | Bank: ${pdcBank} | Clears: ${pdcDate || "Due Date"} | Status: ${pdcStatus}]`
+        : "";
+      const combinedNotes = [followUpNote, pdcPayloadNote].filter(Boolean).join(" ");
+
       const res = await fetch(`/api/batteries/collections/${selectedCollection.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           paymentAmount: paymentAmount ? Number(paymentAmount) : 0,
-          paymentMode,
+          paymentMode: isPdcOrCheque ? `PDC (${pdcStatus})` : paymentMode,
           scrapUnits: scrapUnits ? Number(scrapUnits) : 0,
           scrapRatePerUnit: scrapRate ? Number(scrapRate) : 1800,
-          status: selectedStatus || undefined,
-          followUpNotes: followUpNote,
-          nextFollowUpDate: nextFollowUpDate || undefined,
+          status: selectedStatus || (pdcStatus === "CLEARED" ? "PAID" : undefined),
+          followUpNotes: combinedNotes,
+          nextFollowUpDate: nextFollowUpDate || (pdcDate ? pdcDate : undefined),
         }),
       });
 
@@ -208,6 +226,9 @@ export function CollectionsClientView({
         setSelectedStatus("");
         setFollowUpNote("");
         setNextFollowUpDate("");
+        setPdcChequeNo("");
+        setPdcDate("");
+        setPdcStatus("PDC_RECEIVED");
         setToastMessage(`Updated ledger for invoice ${selectedCollection.invoiceNumber}!`);
         setTimeout(() => setToastMessage(null), 5000);
       } else {
@@ -405,7 +426,7 @@ export function CollectionsClientView({
           </div>
 
           <div className="flex items-center gap-2">
-            {["ALL", "OVERDUE", "PENDING", "PAID"].map((st) => (
+            {["ALL", "OVERDUE", "PENDING", "PAID", "PDC"].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -415,7 +436,7 @@ export function CollectionsClientView({
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                {st}
+                {st === "PDC" ? "PDC Cheques" : st}
               </button>
             ))}
           </div>
@@ -443,7 +464,14 @@ export function CollectionsClientView({
                 return (
                   <tr key={col.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
-                      {col.invoiceNumber}
+                      <div>{col.invoiceNumber}</div>
+                      {col.followUpNotes && col.followUpNotes.includes("[PDC:") && (
+                        <div className="mt-1">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-bold text-[9px]">
+                            🏦 PDC Active
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-slate-900">{col.partner.businessName}</div>
@@ -562,10 +590,69 @@ export function CollectionsClientView({
                     <option value="NEFT / RTGS">NEFT / RTGS</option>
                     <option value="UPI / IMPS">UPI / IMPS</option>
                     <option value="Cheque">Cheque</option>
+                    <option value="PDC (Post-Dated Cheque)">PDC (Post-Dated Cheque)</option>
                     <option value="Cash">Cash</option>
                   </select>
                 </div>
               </div>
+
+              {/* Post-Dated Cheque (PDC) Detail Card */}
+              {(paymentMode.includes("Cheque") || paymentMode.includes("PDC")) && (
+                <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl space-y-2">
+                  <div className="font-bold text-blue-950 text-[11px] flex items-center justify-between">
+                    <span>Post-Dated Cheque (PDC) Registration</span>
+                    <span className="text-[10px] bg-blue-200/80 text-blue-900 px-2 py-0.5 rounded-md font-extrabold">
+                      {pdcStatus}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-semibold text-blue-900 block mb-0.5">Cheque # *</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. CHQ-882019"
+                        value={pdcChequeNo}
+                        onChange={(e) => setPdcChequeNo(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white font-mono font-bold text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-blue-900 block mb-0.5">Drawee Bank *</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. HDFC / SBI / ICICI"
+                        value={pdcBank}
+                        onChange={(e) => setPdcBank(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white font-bold text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-semibold text-blue-900 block mb-0.5">Clearance Date</label>
+                      <input
+                        type="date"
+                        value={pdcDate}
+                        onChange={(e) => setPdcDate(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white font-bold text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-blue-900 block mb-0.5">Cheque Pipeline Status</label>
+                      <select
+                        value={pdcStatus}
+                        onChange={(e: any) => setPdcStatus(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white font-bold text-xs"
+                      >
+                        <option value="PDC_RECEIVED">PDC Received</option>
+                        <option value="PDC_DEPOSITED">Deposited in Bank</option>
+                        <option value="CLEARED">Cleared / Honored</option>
+                        <option value="BOUNCED">Bounced / Dishonored</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Old Battery Scrap Core Buyback Return */}
               <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl space-y-2">

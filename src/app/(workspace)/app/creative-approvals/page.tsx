@@ -104,6 +104,8 @@ export default function CreativeApprovalsPage() {
   const [activeVersionTab, setActiveVersionTab] = useState<number>(1);
   const [feedbackInput, setFeedbackInput] = useState("");
   const [isInternalComment, setIsInternalComment] = useState(false);
+  const [activePin, setActivePin] = useState<{ xPercent: number; yPercent: number } | null>(null);
+  const [timecodeInput, setTimecodeInput] = useState("");
 
   // Compare Revisions Modal
   const [compareAsset, setCompareAsset] = useState<CreativeAsset | null>(null);
@@ -310,12 +312,17 @@ export default function CreativeApprovalsPage() {
           versionNumber: activeVersionTab,
           content: feedbackInput.trim(),
           isInternal: isInternalComment,
+          xPercent: activePin?.xPercent,
+          yPercent: activePin?.yPercent,
+          timecode: timecodeInput.trim() || undefined,
         }),
       });
 
       const data = await res.json();
       if (data.success) {
         setFeedbackInput("");
+        setActivePin(null);
+        setTimecodeInput("");
         showToast(isInternalComment ? "Internal agency note added" : "Client-visible comment posted");
         // refresh asset detail
         const refRes = await fetch(`/api/agency/creatives/${assetId}`);
@@ -706,21 +713,79 @@ export default function CreativeApprovalsPage() {
                     currentVer.mediaType === "video" ||
                     currentVer.fileUrl?.match(/\.(mp4|webm|mov)(\?|$)/i);
 
+                  const pinnedComments = (reviewModalAsset.comments || [])
+                    .filter((c) => c.versionNumber === activeVersionTab)
+                    .map((c, idx) => {
+                      const match = c.content.match(/\[PIN:(\d+)%,(\d+)%\]/);
+                      if (match) {
+                        return {
+                          id: c.id,
+                          num: idx + 1,
+                          x: Number(match[1]),
+                          y: Number(match[2]),
+                          author: c.authorName,
+                        };
+                      }
+                      return null;
+                    })
+                    .filter(Boolean);
+
                   return (
-                    <div className="rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 flex items-center justify-center relative min-h-[280px]">
-                      {isVideo ? (
-                        <video
-                          src={currentVer.fileUrl || undefined}
-                          controls
-                          className="w-full max-h-[380px] object-contain rounded-2xl"
-                        />
-                      ) : (
-                        <img
-                          src={currentVer.fileUrl || undefined}
-                          alt={reviewModalAsset.title}
-                          className="w-full max-h-[380px] object-contain"
-                        />
-                      )}
+                    <div className="space-y-1.5">
+                      <div
+                        onClick={(e) => {
+                          if (isVideo) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const xPercent = Math.round(((e.clientX - rect.left) / rect.width) * 100);
+                          const yPercent = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+                          setActivePin({ xPercent, yPercent });
+                        }}
+                        className={`rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 flex items-center justify-center relative min-h-[280px] ${
+                          !isVideo ? "cursor-crosshair group" : ""
+                        }`}
+                      >
+                        {isVideo ? (
+                          <video
+                            src={currentVer.fileUrl || undefined}
+                            controls
+                            className="w-full max-h-[380px] object-contain rounded-2xl"
+                          />
+                        ) : (
+                          <img
+                            src={currentVer.fileUrl || undefined}
+                            alt={reviewModalAsset.title}
+                            className="w-full max-h-[380px] object-contain select-none"
+                          />
+                        )}
+
+                        {/* Existing Comment Pins */}
+                        {pinnedComments.map((p: any) => (
+                          <div
+                            key={p.id}
+                            style={{ left: `${p.x}%`, top: `${p.y}%` }}
+                            title={`Pin #${p.num} by ${p.author}`}
+                            className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-indigo-600 text-white font-extrabold text-[11px] flex items-center justify-center border-2 border-white shadow-md z-10"
+                          >
+                            {p.num}
+                          </div>
+                        ))}
+
+                        {/* Active Dropped Pin */}
+                        {activePin && (
+                          <div
+                            style={{ left: `${activePin.xPercent}%`, top: `${activePin.yPercent}%` }}
+                            className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-emerald-500 text-white font-black text-xs flex items-center justify-center border-2 border-white shadow-xl animate-bounce z-20 pointer-events-none"
+                          >
+                            📍
+                          </div>
+                        )}
+
+                        {!isVideo && (
+                          <div className="absolute bottom-2 right-2 px-2 py-1 rounded bg-black/70 text-white text-[10px] font-medium backdrop-blur-xs pointer-events-none">
+                            💡 Click anywhere on image to drop a feedback pin
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })()}
@@ -850,33 +915,52 @@ export default function CreativeApprovalsPage() {
                   {/* Comments List */}
                   <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
                     {reviewModalAsset.comments && reviewModalAsset.comments.length > 0 ? (
-                      reviewModalAsset.comments.map((comm) => (
-                        <div
-                          key={comm.id}
-                          className={`p-3 rounded-2xl border text-xs space-y-1 ${
-                            comm.isInternal
-                              ? "bg-amber-50/70 border-amber-200 text-amber-950"
-                              : "bg-slate-50 border-slate-200 text-slate-800"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between text-[10px] font-bold">
-                            <span className="flex items-center gap-1">
-                              {comm.isInternal ? (
-                                <span className="px-1.5 py-0.2 rounded bg-amber-200 text-amber-900 font-extrabold flex items-center gap-0.5">
-                                  <Lock className="w-2.5 h-2.5" /> Internal Agency Note
-                                </span>
-                              ) : (
-                                <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 font-extrabold flex items-center gap-0.5">
-                                  <Globe className="w-2.5 h-2.5" /> Client Visible
-                                </span>
-                              )}
-                              <span>• {comm.authorName}</span>
-                            </span>
-                            <span className="text-slate-400">v{comm.versionNumber}</span>
+                      reviewModalAsset.comments.map((comm) => {
+                        const pinMatch = comm.content.match(/\[PIN:(\d+)%,(\d+)%\]/);
+                        const timeMatch = comm.content.match(/\[TIMECODE:([^\]]+)\]/);
+                        const cleanContent = comm.content
+                          .replace(/\[PIN:[^\]]+\]/g, "")
+                          .replace(/\[TIMECODE:[^\]]+\]/g, "")
+                          .trim();
+
+                        return (
+                          <div
+                            key={comm.id}
+                            className={`p-3 rounded-2xl border text-xs space-y-1.5 ${
+                              comm.isInternal
+                                ? "bg-amber-50/70 border-amber-200 text-amber-950"
+                                : "bg-slate-50 border-slate-200 text-slate-800"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[10px] font-bold">
+                              <span className="flex items-center gap-1.5 flex-wrap">
+                                {comm.isInternal ? (
+                                  <span className="px-1.5 py-0.2 rounded bg-amber-200 text-amber-900 font-extrabold flex items-center gap-0.5">
+                                    <Lock className="w-2.5 h-2.5" /> Internal Agency Note
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 font-extrabold flex items-center gap-0.5">
+                                    <Globe className="w-2.5 h-2.5" /> Client Visible
+                                  </span>
+                                )}
+                                <span>• {comm.authorName}</span>
+                                {pinMatch && (
+                                  <span className="px-1.5 py-0.2 rounded bg-indigo-200/80 text-indigo-900 font-extrabold">
+                                    📍 Pin ({pinMatch[1]}%, {pinMatch[2]}%)
+                                  </span>
+                                )}
+                                {timeMatch && (
+                                  <span className="px-1.5 py-0.2 rounded bg-purple-200/80 text-purple-900 font-extrabold">
+                                    ⏱️ {timeMatch[1]}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-slate-400">v{comm.versionNumber}</span>
+                            </div>
+                            <p className="leading-relaxed">{cleanContent || comm.content}</p>
                           </div>
-                          <p className="leading-relaxed">{comm.content}</p>
-                        </div>
-                      ))
+                        );
+                      })
                     ) : (
                       <div className="p-8 text-center bg-slate-50 rounded-2xl text-slate-400 text-xs">
                         No comments yet for this creative.
@@ -898,6 +982,38 @@ export default function CreativeApprovalsPage() {
                       />
                       <span>Internal Agency Note (Hidden from Client)</span>
                     </label>
+                  </div>
+
+                  {/* Pin or Timecode Indicator Bar */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {activePin ? (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-[11px] font-bold border border-emerald-300">
+                        <span>📍 Spatial Pin dropped at ({activePin.xPercent}%, {activePin.yPercent}%)</span>
+                        <button
+                          type="button"
+                          onClick={() => setActivePin(null)}
+                          className="hover:text-emerald-950 font-black ml-1 text-xs"
+                          title="Clear Pin"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[10px] text-slate-400">
+                        💡 Click anywhere on the image preview to pin comments to a specific area.
+                      </span>
+                    )}
+
+                    <div className="ml-auto flex items-center gap-1 text-[11px]">
+                      <span className="text-slate-400 font-medium">Timecode:</span>
+                      <input
+                        type="text"
+                        placeholder="00:15"
+                        value={timecodeInput}
+                        onChange={(e) => setTimecodeInput(e.target.value)}
+                        className="w-16 px-2 py-0.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-center font-mono"
+                      />
+                    </div>
                   </div>
 
                   <div className="flex gap-2">

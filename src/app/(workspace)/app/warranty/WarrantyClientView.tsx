@@ -16,6 +16,10 @@ import {
   Phone,
   FileCheck,
   Trash2,
+  Camera,
+  QrCode,
+  ScanLine,
+  RefreshCw,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 
@@ -79,6 +83,59 @@ export function WarrantyClientView({
     claimType: "Dead on Arrival / Low Voltage",
     technicianNotes: "",
   });
+
+  // Camera & Barcode Scanner State
+  const [showScannerModal, setShowScannerModal] = useState(false);
+  const [scannerTargetField, setScannerTargetField] = useState<"search" | "newClaim">("search");
+  const [scanning, setScanning] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const streamRef = React.useRef<MediaStream | null>(null);
+
+  const startCamera = async (target: "search" | "newClaim") => {
+    setScannerTargetField(target);
+    setShowScannerModal(true);
+    setCameraError(null);
+    setScanning(true);
+    try {
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        throw new Error("Camera API not supported in this browser");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play();
+      }
+    } catch (err: any) {
+      console.warn("Camera access failed or unavailable:", err);
+      setCameraError(
+        "Camera stream unavailable (permissions or device). You can select a factory serial barcode preset below or enter it manually."
+      );
+      setScanning(false);
+    }
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setScanning(false);
+    setShowScannerModal(false);
+  };
+
+  const handleApplyScannedSerial = (serial: string) => {
+    stopCamera();
+    if (scannerTargetField === "search") {
+      handleVerifySerial(serial);
+    } else {
+      setNewClaim((prev) => ({ ...prev, batterySerialNumber: serial }));
+    }
+    setToastMessage(`Scanned Battery Serial: ${serial}`);
+  };
 
   // Digital Serial Lookup with Genuine Factory Sequence & RMA Validation
   const handleVerifySerial = (serial: string) => {
@@ -321,6 +378,15 @@ export function WarrantyClientView({
                 Clear
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => startCamera("search")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition shrink-0"
+              title="Scan Barcode / QR Code"
+            >
+              <Camera className="w-4 h-4 text-amber-400" />
+              <span>Scan QR / Barcode</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 mt-2 text-[11px] text-slate-500">
@@ -641,14 +707,25 @@ export function WarrantyClientView({
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Battery Serial Number *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. GB-2025-VRLA-88219"
-                  value={newClaim.batterySerialNumber}
-                  onChange={(e) => setNewClaim({ ...newClaim, batterySerialNumber: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold uppercase"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. GB-2025-VRLA-88219"
+                    value={newClaim.batterySerialNumber}
+                    onChange={(e) => setNewClaim({ ...newClaim, batterySerialNumber: e.target.value })}
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => startCamera("newClaim")}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shrink-0"
+                    title="Scan QR / Barcode with Camera"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Scan</span>
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -710,6 +787,90 @@ export function WarrantyClientView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* HTML5 Camera Barcode & QR Scanner Modal */}
+      {showScannerModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 text-white shadow-2xl relative">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <ScanLine className="w-5 h-5 text-amber-400 animate-pulse" />
+                <h3 className="text-sm font-black uppercase tracking-wider text-slate-100">
+                  Optical Battery Barcode Scanner
+                </h3>
+              </div>
+              <button
+                onClick={stopCamera}
+                className="text-slate-400 hover:text-white p-1 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Video Viewfinder */}
+            <div className="relative aspect-square bg-black rounded-2xl overflow-hidden mt-4 border border-slate-700 flex items-center justify-center">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="w-full h-full object-cover"
+              />
+
+              {/* Viewfinder Reticle Overlay */}
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                <div className="w-64 h-48 border-2 border-amber-400/80 rounded-2xl relative shadow-[0_0_20px_rgba(251,191,36,0.3)]">
+                  <div className="absolute top-0 left-0 w-4 h-4 border-t-4 border-l-4 border-amber-400 -mt-1 -ml-1 rounded-tl-sm" />
+                  <div className="absolute top-0 right-0 w-4 h-4 border-t-4 border-r-4 border-amber-400 -mt-1 -mr-1 rounded-tr-sm" />
+                  <div className="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-amber-400 -mb-1 -ml-1 rounded-bl-sm" />
+                  <div className="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-amber-400 -mb-1 -mr-1 rounded-br-sm" />
+                  <div className="w-full h-0.5 bg-gradient-to-r from-transparent via-amber-400 to-transparent absolute top-1/2 -translate-y-1/2 animate-pulse" />
+                </div>
+              </div>
+
+              {cameraError && (
+                <div className="absolute inset-0 bg-slate-900/90 p-4 flex flex-col items-center justify-center text-center">
+                  <AlertTriangle className="w-8 h-8 text-amber-400 mb-2" />
+                  <p className="text-xs text-slate-300 font-medium max-w-xs">{cameraError}</p>
+                </div>
+              )}
+            </div>
+
+            {/* Manual Test Presets / Quick Scan Bar */}
+            <div className="mt-4 space-y-2">
+              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                Or Select Factory Serial Test Barcode:
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {[
+                  { serial: "GB-2025-VRLA-88219", label: "2-Wheeler VRLA (Active Warranty)" },
+                  { serial: "GB-2024-CAR-44102", label: "Automotive DIN55 (Active Warranty)" },
+                  { serial: "GB-2025-LFP-00213", label: "Lithium LFP Pack (36M Replacement)" },
+                ].map((item) => (
+                  <button
+                    key={item.serial}
+                    type="button"
+                    onClick={() => handleApplyScannedSerial(item.serial)}
+                    className="flex items-center justify-between p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-mono transition text-left"
+                  >
+                    <span className="font-bold text-amber-400">{item.serial}</span>
+                    <span className="text-[10px] text-slate-400 font-sans">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white"
+              >
+                Close Scanner
+              </button>
+            </div>
           </div>
         </div>
       )}

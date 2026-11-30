@@ -158,6 +158,54 @@ export async function processAutomationRules(ctx: AutomationTriggerContext) {
             }
             executionResults.push({ action: "UPDATE_FIELD", field: action.field, value: action.value });
           }
+        } else if (action.type === "ASSIGN_ROUND_ROBIN" || action.type === "ROUND_ROBIN_ASSIGN") {
+          // Automated Round-Robin Owner Assignment (Least-Loaded Distribution)
+          const activeMembers = await prisma.tenantMembership.findMany({
+            where: { tenantId, status: "ACTIVE" },
+            select: { userId: true },
+          });
+
+          if (activeMembers.length > 0) {
+            const memberIds = activeMembers.map((m) => m.userId);
+            const loadCounts = await Promise.all(
+              memberIds.map(async (uid) => {
+                const count =
+                  entityType === "Deal"
+                    ? await prisma.deal.count({
+                        where: { tenantId, assignedOwnerId: uid, status: { notIn: ["WON", "LOST"] } },
+                      })
+                    : await prisma.lead.count({
+                        where: {
+                          tenantId,
+                          assignedOwnerId: uid,
+                          status: { notIn: ["LOST", "CONVERTED"] },
+                        },
+                      });
+                return { userId: uid, count };
+              })
+            );
+
+            loadCounts.sort((a, b) => a.count - b.count);
+            const targetOwnerId = loadCounts[0].userId;
+
+            if (entityType === "Deal") {
+              await prisma.deal.updateMany({
+                where: { id: payload.entityId, tenantId: payload.tenantId },
+                data: { assignedOwnerId: targetOwnerId },
+              });
+            } else {
+              await prisma.lead.updateMany({
+                where: { id: payload.entityId, tenantId: payload.tenantId },
+                data: { assignedOwnerId: targetOwnerId },
+              });
+            }
+
+            executionResults.push({
+              action: "ASSIGN_ROUND_ROBIN",
+              assignedOwnerId: targetOwnerId,
+              candidatesEvaluated: activeMembers.length,
+            });
+          }
         } else if (action.type === "LOG_ACTIVITY") {
           const performedById = mergedData.userId || (await getSystemUserId(tenantId));
           if (performedById) {

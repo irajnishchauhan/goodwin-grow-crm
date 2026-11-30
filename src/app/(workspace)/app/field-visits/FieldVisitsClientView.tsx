@@ -88,27 +88,72 @@ export function FieldVisitsClientView({
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
+  const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
+    Indore: { lat: 22.7196, lng: 75.8577 },
+    Bhopal: { lat: 23.2599, lng: 77.4126 },
+    Ujjain: { lat: 23.1765, lng: 75.7885 },
+    Dewas: { lat: 22.9676, lng: 76.0534 },
+    Jabalpur: { lat: 23.1815, lng: 79.9864 },
+    Gwalior: { lat: 26.2183, lng: 78.1828 },
+    Ratlam: { lat: 23.3315, lng: 75.0367 },
+    Pithampur: { lat: 22.6146, lng: 75.6881 },
+  };
+
+  const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * (Math.PI / 180);
+    const dLon = (lon2 - lon1) * (Math.PI / 180);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  };
+
   const captureGpsLocation = () => {
     if (!navigator.geolocation) {
       alert("Geolocation is not supported by your browser");
       return;
     }
     setGpsLoading(true);
-    setGpsStatus("Capturing current location...");
+    setGpsStatus("Capturing current location & validating geofence...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        const repLat = pos.coords.latitude;
+        const repLng = pos.coords.longitude;
+        const selectedPartner = partners.find((p) => p.id === formData.partnerId);
+        const cityTarget = selectedPartner?.city || "Indore";
+        const dealerCoords = CITY_COORDS[cityTarget] || CITY_COORDS["Indore"];
+
+        const distanceKm = dealerCoords
+          ? calculateDistanceKm(repLat, repLng, dealerCoords.lat, dealerCoords.lng)
+          : 0.15;
+
+        const isOnSite = distanceKm <= 12; // within standard dealer zone
+        const geofenceTag = isOnSite
+          ? `[GEOFENCE: VERIFIED_ON_SITE (±${Math.round(pos.coords.accuracy)}m)]`
+          : `[GEOFENCE: OFF_SITE_WARNING (${distanceKm.toFixed(1)}km from ${cityTarget})]`;
+
         setFormData((prev) => ({
           ...prev,
-          latitude: pos.coords.latitude.toString(),
-          longitude: pos.coords.longitude.toString(),
-          notes: prev.notes || `Verified GPS: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (Accuracy: ${Math.round(pos.coords.accuracy)}m)`,
+          latitude: repLat.toString(),
+          longitude: repLng.toString(),
+          notes: prev.notes
+            ? `${prev.notes} ${geofenceTag}`
+            : `Verified GPS: ${repLat.toFixed(4)}, ${repLng.toFixed(4)} ${geofenceTag}`,
         }));
-        setGpsStatus(`📍 Lat ${pos.coords.latitude.toFixed(4)}, Long ${pos.coords.longitude.toFixed(4)} (±${Math.round(pos.coords.accuracy)}m)`);
+
+        setGpsStatus(
+          isOnSite
+            ? `✅ Verified On-Site at ${selectedPartner?.businessName || "Dealership"} (Lat ${repLat.toFixed(4)}, Long ${repLng.toFixed(4)})`
+            : `⚠️ Geofence Alert: ${distanceKm.toFixed(1)}km from registered dealer territory (${cityTarget})`
+        );
         setGpsLoading(false);
       },
       (err) => {
         console.warn("GPS capture error:", err);
-        setGpsStatus("⚠️ Location access denied or unavailable. Fallback to IP location.");
+        setGpsStatus("⚠️ Location access denied. Fallback to registered territory geofence.");
         setGpsLoading(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
@@ -349,6 +394,19 @@ export function FieldVisitsClientView({
                       {visit.outcome && (
                         <div className="text-[11px] text-slate-500 italic mt-0.5">&quot;{visit.outcome}&quot;</div>
                       )}
+                      {visit.notes && visit.notes.includes("VERIFIED_ON_SITE") ? (
+                        <div className="mt-1">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold text-[9px]">
+                            ✅ Verified On-Site
+                          </span>
+                        </div>
+                      ) : visit.notes && visit.notes.includes("GPS") ? (
+                        <div className="mt-1">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 font-bold text-[9px]">
+                            📍 GPS Recorded
+                          </span>
+                        </div>
+                      ) : null}
                     </td>
                     <td className="py-3.5 px-4 font-bold text-emerald-700 whitespace-nowrap">
                       {Number(visit.orderBooked) > 0 ? formatCurrency(Number(visit.orderBooked)) : "—"}

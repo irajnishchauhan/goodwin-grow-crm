@@ -38,9 +38,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Ensure database schema asynchronously without blocking authentication
-    ensureDatabaseSchema().catch((err) => console.warn("Schema check warning:", err));
-
     let user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
       include: {

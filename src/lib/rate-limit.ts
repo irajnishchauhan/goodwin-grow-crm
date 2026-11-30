@@ -43,10 +43,21 @@ export function checkRateLimit(
 }
 
 export function getClientIp(req: Request): string {
+  // Check Cloudflare, true client, Vercel/reverse-proxy forwarded headers
+  const cfConnecting = req.headers.get("cf-connecting-ip");
+  if (cfConnecting) return cfConnecting.trim();
+
+  const trueClient = req.headers.get("true-client-ip");
+  if (trueClient) return trueClient.trim();
+
   const forwarded = req.headers.get("x-forwarded-for");
   if (forwarded) {
     return forwarded.split(",")[0].trim();
   }
-  return req.headers.get("x-real-ip") || "127.0.0.1";
+
+  const realIp = req.headers.get("x-real-ip");
+  if (realIp) return realIp.trim();
+
+  return "127.0.0.1";
 }
 
