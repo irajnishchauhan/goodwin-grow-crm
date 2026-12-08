@@ -272,10 +272,50 @@ export async function PATCH(req: Request) {
 
     const tenantId = tenantCtx.tenant.id;
     const body = await req.json();
-    const { ids, status, priority, assignedOwnerId } = body;
+    const { ids, status, priority, assignedOwnerId, autoDistribute } = body;
 
     if (!Array.isArray(ids) || ids.length === 0) {
       return NextResponse.json({ success: false, error: "Valid array of lead IDs required" }, { status: 400 });
+    }
+
+    // Zoho CRM Round-Robin Bulk Auto-Distribution Macro
+    if (autoDistribute) {
+      const activeMembers = await prisma.tenantMembership.findMany({
+        where: { tenantId, status: "ACTIVE" },
+        select: { userId: true },
+        orderBy: { createdAt: "asc" },
+      });
+      if (activeMembers.length === 0) {
+        return NextResponse.json({ success: false, error: "No active team members available for distribution" }, { status: 400 });
+      }
+      const memberIds = activeMembers.map((m) => m.userId);
+      const loadCounts = await Promise.all(
+        memberIds.map(async (uid) => ({
+          userId: uid,
+          count: await prisma.lead.count({
+            where: { tenantId, assignedOwnerId: uid, status: { notIn: ["LOST", "CONVERTED"] } },
+          }),
+        }))
+      );
+      loadCounts.sort((a, b) => a.count - b.count);
+
+      let updatedCount = 0;
+      for (const leadId of ids) {
+        const target = loadCounts[0];
+        const res = await prisma.lead.updateMany({
+          where: { id: leadId, tenantId },
+          data: { assignedOwnerId: target.userId },
+        });
+        updatedCount += res.count;
+        target.count += 1;
+        loadCounts.sort((a, b) => a.count - b.count);
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Round-robin distributed ${updatedCount} leads across ${memberIds.length} team members`,
+        count: updatedCount,
+      });
     }
 
     const dataToUpdate: any = {};

@@ -157,6 +157,62 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  try {
+    const tenantCtx = await getTenantContext();
+    if (!tenantCtx) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+    if (tenantCtx.isClientUser) {
+      return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
+    }
+    if (!tenantCtx.hasPermission("deals:write")) {
+      return NextResponse.json({ success: false, error: "Forbidden: Missing deals:write permission" }, { status: 403 });
+    }
+
+    const tenantId = tenantCtx.tenant.id;
+    const body = await req.json();
+    const { ids, stageId, status, assignedOwnerId } = body;
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return NextResponse.json({ success: false, error: "Valid array of deal IDs required" }, { status: 400 });
+    }
+
+    const dataToUpdate: any = {};
+    if (stageId) {
+      const targetStage = await prisma.pipelineStage.findFirst({ where: { id: stageId, tenantId } });
+      if (!targetStage) {
+        return NextResponse.json({ success: false, error: "Invalid pipeline stage" }, { status: 400 });
+      }
+      dataToUpdate.stageId = stageId;
+      dataToUpdate.probability = targetStage.winProbability;
+      const lowerName = targetStage.name.toLowerCase();
+      if (targetStage.winProbability === 100 || lowerName.includes("won")) {
+        dataToUpdate.status = "WON";
+      } else if (targetStage.winProbability === 0 && lowerName.includes("lost")) {
+        dataToUpdate.status = "LOST";
+      } else {
+        dataToUpdate.status = "OPEN";
+      }
+    }
+    if (status) dataToUpdate.status = status;
+    if (assignedOwnerId !== undefined) dataToUpdate.assignedOwnerId = assignedOwnerId || null;
+
+    const result = await prisma.deal.updateMany({
+      where: { id: { in: ids }, tenantId },
+      data: dataToUpdate,
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `Updated ${result.count} deals`,
+      count: result.count,
+    });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   try {
     const tenantCtx = await getTenantContext();

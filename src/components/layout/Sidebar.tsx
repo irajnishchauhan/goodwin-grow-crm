@@ -341,13 +341,22 @@ export function Sidebar({ isPlatformAdmin, isClientUser, activeTenant }: Sidebar
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold tracking-tight text-slate-900 truncate flex items-center gap-1.5">
-            {activeTenant?.name || "Goodwin Grow"}{" "}
-            <span className={cn("font-extrabold text-xs", isBatteries ? "text-amber-600" : "text-emerald-600")}>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[13px] font-bold tracking-tight text-slate-900 truncate">
+              {activeTenant?.name || "Goodwin Grow"}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 px-1.5 py-0.5 rounded text-[9px] font-extrabold tracking-wider uppercase",
+                isBatteries
+                  ? "bg-amber-100 text-amber-800 border border-amber-200/80"
+                  : "bg-emerald-100 text-emerald-800 border border-emerald-200/80"
+              )}
+            >
               {isBatteries ? "POWER" : "CRM"}
             </span>
           </div>
-          <div className="text-[10px] uppercase font-bold tracking-wider flex items-center gap-1 text-slate-400">
+          <div className="text-[10px] uppercase font-bold tracking-wider flex items-center gap-1 text-slate-400 mt-0.5 truncate">
             {isClientUser ? (
               <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
