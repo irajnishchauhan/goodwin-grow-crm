@@ -43,6 +43,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { OmnichannelModal, type OmnichannelTarget } from "@/components/crm/OmnichannelModal";
 
 const BATTERY_REQUIREMENTS = [
   "Dealer Network Stocking & Distribution",
@@ -254,6 +255,24 @@ export default function LeadsPage() {
   // Bulk Selection State
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  // Frappe / Krayin Omnichannel Modal State
+  const [omnichannelTarget, setOmnichannelTarget] = useState<OmnichannelTarget | null>(null);
+  const [omnichannelTab, setOmnichannelTab] = useState<"whatsapp" | "call" | "email">("whatsapp");
+
+  function openOmnichannel(lead: any, tab: "whatsapp" | "call" | "email") {
+    setOmnichannelTab(tab);
+    setOmnichannelTarget({
+      entityType: "lead",
+      entityId: lead.id,
+      name: `${lead.firstName} ${lead.lastName}`,
+      company: lead.companyName,
+      phone: lead.phone,
+      email: lead.email,
+      topic: lead.serviceRequired,
+      value: lead.dealValue ? Number(lead.dealValue) : null,
+    });
+  }
 
   function showToast(text: string, type: "success" | "error" = "success") {
     setToast({ text, type });
@@ -1852,26 +1871,20 @@ export default function LeadsPage() {
                       {/* One-Click Actions */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
-                          {lead.phone && (
-                            <a
-                              href={`tel:${lead.phone}`}
-                              title={`Call ${lead.phone}`}
-                              className="p-1.5 hover:bg-blue-50 rounded-lg text-slate-400 hover:text-blue-600 transition"
-                            >
-                              <Phone className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          {waUrl && (
-                            <a
-                              href={waUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Send WhatsApp"
-                              className="p-1.5 hover:bg-emerald-50 rounded-lg text-slate-400 hover:text-emerald-600 transition"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5" />
-                            </a>
-                          )}
+                          <button
+                            onClick={() => openOmnichannel(lead, "call")}
+                            title="VoIP Call & Disposition Logger"
+                            className="p-1.5 hover:bg-blue-50 rounded-lg text-slate-400 hover:text-blue-600 transition cursor-pointer"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => openOmnichannel(lead, "whatsapp")}
+                            title="WhatsApp Templates & AI Draft"
+                            className="p-1.5 hover:bg-emerald-50 rounded-lg text-slate-400 hover:text-emerald-600 transition cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => openLeadDetail(lead.id)}
                             title="Open Lead 360° Workspace"
@@ -2025,32 +2038,24 @@ export default function LeadsPage() {
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {activeLeadDetail.phone && (
-                      <a
-                        href={`tel:${activeLeadDetail.phone}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition"
-                      >
-                        <PhoneCall className="w-3.5 h-3.5" /> Call
-                      </a>
-                    )}
-                    {formatWhatsAppUrl(activeLeadDetail.phone, activeLeadDetail.firstName) && (
-                      <a
-                        href={formatWhatsAppUrl(activeLeadDetail.phone, activeLeadDetail.firstName)!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold transition"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
-                      </a>
-                    )}
-                    {activeLeadDetail.email && (
-                      <a
-                        href={`mailto:${activeLeadDetail.email}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition"
-                      >
-                        <Mail className="w-3.5 h-3.5" /> Email
-                      </a>
-                    )}
+                    <button
+                      onClick={() => openOmnichannel(activeLeadDetail, "call")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" /> Call / Log
+                    </button>
+                    <button
+                      onClick={() => openOmnichannel(activeLeadDetail, "whatsapp")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
+                    </button>
+                    <button
+                      onClick={() => openOmnichannel(activeLeadDetail, "email")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" /> Email
+                    </button>
                     {activeLeadDetail.status !== "CONVERTED" && (
                       <button
                         onClick={() => openConvert(activeLeadDetail)}
@@ -3052,6 +3057,18 @@ export default function LeadsPage() {
           </div>
         </div>
       )}
+
+      {/* Frappe CRM & Krayin VoIP Omnichannel Modal */}
+      <OmnichannelModal
+        target={omnichannelTarget}
+        initialTab={omnichannelTab}
+        isBatteries={isBatteries}
+        onClose={() => setOmnichannelTarget(null)}
+        onLogged={(msg) => {
+          showToast(msg);
+          if (activeLeadDetail) refreshActiveLeadDetail(activeLeadDetail.id);
+        }}
+      />
     </div>
   );
 }

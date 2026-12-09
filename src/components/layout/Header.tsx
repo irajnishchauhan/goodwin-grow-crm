@@ -30,7 +30,9 @@ import {
   MapPin,
   ArrowRight,
   Bell,
+  Bot,
 } from "lucide-react";
+import { AiCopilotDrawer } from "@/components/crm/AiCopilotDrawer";
 
 interface HeaderProps {
   user: {
@@ -83,8 +85,9 @@ export function Header({ user, activeTenant, memberships, roles = [] }: HeaderPr
   const userMenuRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
 
-  // Command Palette State
+  // Command Palette & Comp AI Co-Pilot State
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<{
     leads: any[];
@@ -106,8 +109,13 @@ export function Header({ user, activeTenant, memberships, roles = [] }: HeaderPr
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setCopilotOpen((prev) => !prev);
+      }
       if (e.key === "Escape") {
         setPaletteOpen(false);
+        setCopilotOpen(false);
         setCompanyMenuOpen(false);
         setUserMenuOpen(false);
         setNotificationsOpen(false);
@@ -408,8 +416,22 @@ export function Header({ user, activeTenant, memberships, roles = [] }: HeaderPr
         </button>
       </div>
 
-      {/* Right: Notifications & User Menu */}
-      <div className="flex items-center gap-3">
+      {/* Right: AI Co-Pilot, Notifications & User Menu */}
+      <div className="flex items-center gap-2.5">
+        {/* Comp AI Co-Pilot Button */}
+        <button
+          type="button"
+          onClick={() => setCopilotOpen(true)}
+          title="Open Comp AI CRM Co-Pilot (⌘J)"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-slate-900 to-emerald-900 hover:from-slate-800 hover:to-emerald-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+        >
+          <Bot className="w-3.5 h-3.5 text-emerald-400" />
+          <span className="hidden sm:inline">AI Co-Pilot</span>
+          <span className="hidden lg:inline text-[9px] font-mono bg-white/15 px-1 py-0.2 rounded text-emerald-200">
+            ⌘J
+          </span>
+        </button>
+
         {/* Mobile Search Button */}
         <button
           onClick={() => setPaletteOpen(true)}
@@ -853,6 +875,13 @@ export function Header({ user, activeTenant, memberships, roles = [] }: HeaderPr
           </div>
         </div>
       )}
+
+      {/* Comp AI CRM Co-Pilot Slideover */}
+      <AiCopilotDrawer
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        workspaceName={activeTenant?.name}
+      />
     </header>
   );
 }

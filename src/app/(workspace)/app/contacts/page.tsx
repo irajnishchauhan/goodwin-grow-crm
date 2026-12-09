@@ -1,8 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users2, Plus, Search, Mail, Phone, Building2, X, Filter, User, Edit2, Trash2, Save, CheckSquare, Square } from "lucide-react";
-import { formatDate } from "@/lib/utils";
+import {
+  Users2,
+  Plus,
+  Search,
+  Mail,
+  Phone,
+  Building2,
+  X,
+  Filter,
+  User,
+  Edit2,
+  Trash2,
+  Save,
+  CheckSquare,
+  Square,
+  MessageSquare,
+  Download,
+  ChevronRight,
+  Kanban,
+  Activity as ActivityIcon,
+  CheckCircle2,
+  SlidersHorizontal,
+} from "lucide-react";
+import { formatDate, formatCurrency } from "@/lib/utils";
+import { OmnichannelModal, type OmnichannelTarget } from "@/components/crm/OmnichannelModal";
 
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<any[]>([]);
@@ -34,6 +57,68 @@ export default function ContactsPage() {
   const [editJobTitle, setEditJobTitle] = useState("");
   const [editAssignedOwnerId, setEditAssignedOwnerId] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Twenty-Style 360° Slideover + Column Visibility + Omnichannel
+  const [activeContact, setActiveContact] = useState<any | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [omnichannelTarget, setOmnichannelTarget] = useState<OmnichannelTarget | null>(null);
+  const [omnichannelTab, setOmnichannelTab] = useState<"whatsapp" | "call" | "email">("whatsapp");
+  const [isBatteries, setIsBatteries] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [showColumnsMenu, setShowColumnsMenu] = useState(false);
+  const [visibleCols, setVisibleCols] = useState({
+    company: true,
+    jobTitle: true,
+    email: true,
+    phone: true,
+    owner: true,
+    deals: true,
+  });
+
+  useEffect(() => {
+    fetch("/api/auth/session")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.data?.activeTenant?.code === "goodwin-batteries") {
+          setIsBatteries(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function openContact360(contactId: string) {
+    setLoadingDetail(true);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}`);
+      const data = await res.json();
+      if (data.success) setActiveContact(data.data);
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  function exportContactsCSV() {
+    if (filtered.length === 0) return;
+    const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["First Name", "Last Name", "Company", "Job Title", "Email", "Phone", "Owner", "Deals"];
+    const rows = filtered.map((c) => [
+      esc(c.firstName),
+      esc(c.lastName),
+      esc(c.company?.name || ""),
+      esc(c.jobTitle || ""),
+      esc(c.email || ""),
+      esc(c.phone || ""),
+      esc(c.assignedOwner?.fullName || "Unassigned"),
+      esc(c._count?.deals || 0),
+    ]);
+    const csv = "data:text/csv;charset=utf-8," + [headers.map(esc).join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const link = document.createElement("a");
+    link.href = encodeURI(csv);
+    link.download = `crm_contacts_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
 
   useEffect(() => {
     fetchTeam();
@@ -259,18 +344,75 @@ export default function ContactsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Contacts & Customer Profiles</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            HubSpot-style 360-degree customer records with interaction history and company associations.
+            Twenty &amp; Zoho-style 360° customer records with linked deals, omnichannel outreach, and custom columns.
           </p>
         </div>
 
-        <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add New Contact</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <button
+              onClick={() => setShowColumnsMenu((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-xs cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+              <span>Columns</span>
+            </button>
+            {showColumnsMenu && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200 p-2.5 z-30 space-y-1.5 text-xs">
+                <div className="text-[10px] font-bold uppercase text-slate-400 px-1">Toggle Columns</div>
+                {(
+                  [
+                    ["company", "Company"],
+                    ["jobTitle", "Job Title"],
+                    ["email", "Email"],
+                    ["phone", "Phone"],
+                    ["owner", "Assigned Owner"],
+                    ["deals", "Deals Count"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 px-1 py-0.5 hover:bg-slate-50 rounded cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleCols[key]}
+                      onChange={() => setVisibleCols((prev) => ({ ...prev, [key]: !prev[key] }))}
+                      className="rounded text-emerald-600"
+                    />
+                    <span className="font-medium text-slate-700">{label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={exportContactsCSV}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add New Contact</span>
+          </button>
+        </div>
       </div>
+
+      {toastMsg && (
+        <div className="bg-slate-900 text-emerald-100 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            {toastMsg}
+          </span>
+          <button onClick={() => setToastMsg(null)} className="text-slate-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="relative max-w-sm w-full">
@@ -362,12 +504,12 @@ export default function ContactsPage() {
                   </button>
                 </th>
                 <th className="py-3.5 px-4">Contact</th>
-                <th className="py-3.5 px-4">Company</th>
-                <th className="py-3.5 px-4">Job Title</th>
-                <th className="py-3.5 px-4">Email</th>
-                <th className="py-3.5 px-4">Phone</th>
-                <th className="py-3.5 px-4">Assigned To</th>
-                <th className="py-3.5 px-4">Deals</th>
+                {visibleCols.company && <th className="py-3.5 px-4">Company</th>}
+                {visibleCols.jobTitle && <th className="py-3.5 px-4">Job Title</th>}
+                {visibleCols.email && <th className="py-3.5 px-4">Email</th>}
+                {visibleCols.phone && <th className="py-3.5 px-4">Phone</th>}
+                {visibleCols.owner && <th className="py-3.5 px-4">Assigned To</th>}
+                {visibleCols.deals && <th className="py-3.5 px-4">Deals</th>}
                 <th className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -407,34 +549,78 @@ export default function ContactsPage() {
                           )}
                         </button>
                       </td>
-                    <td className="py-3.5 px-4 font-bold text-slate-900 flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center">
-                        {c.firstName.charAt(0)}
-                      </div>
-                      <span>{c.firstName} {c.lastName}</span>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      {c.company ? (
-                        <div className="flex items-center gap-1.5 text-slate-800 font-medium">
-                          <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{c.company.name}</span>
+                    <td className="py-3.5 px-4 font-bold text-slate-900">
+                      <button
+                        onClick={() => openContact360(c.id)}
+                        className="flex items-center gap-2.5 hover:text-emerald-700 transition cursor-pointer group/name"
+                      >
+                        <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center shrink-0">
+                          {c.firstName.charAt(0)}
                         </div>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
+                        <span>{c.firstName} {c.lastName}</span>
+                        <ChevronRight className="w-3 h-3 text-slate-300 group-hover/name:text-emerald-600" />
+                      </button>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-600">{c.jobTitle || "—"}</td>
-                    <td className="py-3.5 px-4 text-slate-600">{c.email || "—"}</td>
-                    <td className="py-3.5 px-4 text-slate-600">{c.phone || "—"}</td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1 text-slate-600">
-                        <User className="w-3 h-3 text-slate-400" />
-                        <span>{c.assignedOwner?.fullName || "Unassigned"}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-slate-800">{c._count?.deals || 0} deals</td>
-                    <td className="py-3.5 px-4 text-right">
+                    {visibleCols.company && (
+                      <td className="py-3.5 px-4">
+                        {c.company ? (
+                          <div className="flex items-center gap-1.5 text-slate-800 font-medium">
+                            <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{c.company.name}</span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                    )}
+                    {visibleCols.jobTitle && <td className="py-3.5 px-4 text-slate-600">{c.jobTitle || "—"}</td>}
+                    {visibleCols.email && <td className="py-3.5 px-4 text-slate-600">{c.email || "—"}</td>}
+                    {visibleCols.phone && <td className="py-3.5 px-4 text-slate-600">{c.phone || "—"}</td>}
+                    {visibleCols.owner && (
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-1 text-slate-600">
+                          <User className="w-3 h-3 text-slate-400" />
+                          <span>{c.assignedOwner?.fullName || "Unassigned"}</span>
+                        </div>
+                      </td>
+                    )}
+                    {visibleCols.deals && <td className="py-3.5 px-4 font-bold text-slate-800">{c._count?.deals || 0} deals</td>}
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
+                        <button
+                          onClick={() => {
+                            setOmnichannelTab("whatsapp");
+                            setOmnichannelTarget({
+                              entityType: "contact",
+                              entityId: c.id,
+                              name: `${c.firstName} ${c.lastName}`,
+                              company: c.company?.name,
+                              phone: c.phone,
+                              email: c.email,
+                            });
+                          }}
+                          title="WhatsApp / Call / Email"
+                          className="p-1 hover:bg-emerald-50 rounded text-slate-400 hover:text-emerald-600 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setOmnichannelTab("call");
+                            setOmnichannelTarget({
+                              entityType: "contact",
+                              entityId: c.id,
+                              name: `${c.firstName} ${c.lastName}`,
+                              company: c.company?.name,
+                              phone: c.phone,
+                              email: c.email,
+                            });
+                          }}
+                          title="VoIP Call Logger"
+                          className="p-1 hover:bg-blue-50 rounded text-slate-400 hover:text-blue-600 cursor-pointer"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           onClick={() => openEdit(c)}
                           title="Edit Contact"
@@ -706,6 +892,172 @@ export default function ContactsPage() {
           </div>
         </div>
       )}
+
+      {/* Twenty-Style Contact 360° Slideover */}
+      {(activeContact || loadingDetail) && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex justify-end">
+          <div className="bg-white w-full max-w-xl h-full shadow-2xl border-l border-slate-200 flex flex-col">
+            <div className="p-5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white font-black flex items-center justify-center">
+                  {activeContact ? activeContact.firstName.charAt(0) : "C"}
+                </div>
+                <div>
+                  <h2 className="text-base font-black text-slate-900">
+                    {activeContact ? `${activeContact.firstName} ${activeContact.lastName}` : "Loading Contact..."}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {activeContact?.jobTitle || "Contact"} {activeContact?.company ? `at ${activeContact.company.name}` : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveContact(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              {loadingDetail || !activeContact ? (
+                <div className="py-12 text-center text-slate-400">Loading 360° profile...</div>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setOmnichannelTab("whatsapp");
+                        setOmnichannelTarget({
+                          entityType: "contact",
+                          entityId: activeContact.id,
+                          name: `${activeContact.firstName} ${activeContact.lastName}`,
+                          company: activeContact.company?.name,
+                          phone: activeContact.phone,
+                          email: activeContact.email,
+                        });
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOmnichannelTab("call");
+                        setOmnichannelTarget({
+                          entityType: "contact",
+                          entityId: activeContact.id,
+                          name: `${activeContact.firstName} ${activeContact.lastName}`,
+                          company: activeContact.company?.name,
+                          phone: activeContact.phone,
+                          email: activeContact.email,
+                        });
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Phone className="w-3.5 h-3.5" /> Log Call
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOmnichannelTab("email");
+                        setOmnichannelTarget({
+                          entityType: "contact",
+                          entityId: activeContact.id,
+                          name: `${activeContact.firstName} ${activeContact.lastName}`,
+                          company: activeContact.company?.name,
+                          phone: activeContact.phone,
+                          email: activeContact.email,
+                        });
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" /> Email
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Email</span>
+                      <span className="font-semibold text-slate-800">{activeContact.email || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Phone</span>
+                      <span className="font-semibold text-slate-800">{activeContact.phone || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Company</span>
+                      <span className="font-semibold text-slate-800">{activeContact.company?.name || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Owner</span>
+                      <span className="font-semibold text-slate-800">{activeContact.assignedOwner?.fullName || "Unassigned"}</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                      <Kanban className="w-3.5 h-3.5 text-emerald-600" /> Linked Deals ({activeContact.deals?.length || 0})
+                    </h3>
+                    {activeContact.deals?.length > 0 ? (
+                      <div className="space-y-2">
+                        {activeContact.deals.map((d: any) => (
+                          <div key={d.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                            <div>
+                              <div className="font-bold text-slate-900">{d.title}</div>
+                              <div className="text-[10px] text-slate-500">{d.stage?.name || d.status}</div>
+                            </div>
+                            <span className="font-extrabold text-emerald-700">{formatCurrency(Number(d.value))}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">
+                        No linked deals yet.
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                      <ActivityIcon className="w-3.5 h-3.5 text-blue-600" /> Touchpoint Timeline ({activeContact.activities?.length || 0})
+                    </h3>
+                    {activeContact.activities?.length > 0 ? (
+                      <div className="space-y-2">
+                        {activeContact.activities.map((a: any) => (
+                          <div key={a.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900">[{a.type}] {a.title}</span>
+                              <span className="text-[10px] text-slate-400">{formatDate(a.occurredAt || a.createdAt)}</span>
+                            </div>
+                            {a.description && <p className="text-[11px] text-slate-600 mt-1">{a.description}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">
+                        No activities logged yet. Use WhatsApp, Log Call, or Email above.
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Frappe / Krayin Omnichannel Modal */}
+      <OmnichannelModal
+        target={omnichannelTarget}
+        initialTab={omnichannelTab}
+        isBatteries={isBatteries}
+        onClose={() => setOmnichannelTarget(null)}
+        onLogged={(msg) => {
+          setToastMsg(msg);
+          setTimeout(() => setToastMsg(null), 4000);
+          if (activeContact) openContact360(activeContact.id);
+        }}
+      />
     </div>
   );
 }

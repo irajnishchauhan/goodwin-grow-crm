@@ -32,8 +32,12 @@ import {
   Trophy,
   XCircle,
   GripVertical,
+  MessageSquare,
+  PhoneCall,
+  Mail,
 } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { OmnichannelModal, type OmnichannelTarget } from "@/components/crm/OmnichannelModal";
 
 type DealSmartView = "ALL" | "OPEN" | "CLOSING_MONTH" | "OVERDUE" | "WON" | "LOST";
 
@@ -96,6 +100,20 @@ export default function DealsPage() {
   const [selectedDealIds, setSelectedDealIds] = useState<string[]>([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [viewMode, setViewMode] = useState<"board" | "table">("board");
+  const [isBatteries, setIsBatteries] = useState(false);
+  const [omnichannelTarget, setOmnichannelTarget] = useState<OmnichannelTarget | null>(null);
+  const [omnichannelTab, setOmnichannelTab] = useState<"whatsapp" | "call" | "email">("whatsapp");
+
+  useEffect(() => {
+    fetch("/api/auth/session")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.data?.activeTenant?.code === "goodwin-batteries") {
+          setIsBatteries(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   function showToast(text: string, type: "success" | "error" = "success") {
     setToast({ text, type });
@@ -1342,6 +1360,69 @@ export default function DealsPage() {
                 <div className="py-16 text-center text-xs text-slate-400">Loading Deal 360° Workspace...</div>
               ) : detailTab === "overview" ? (
                 <div className="space-y-5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setOmnichannelTab("whatsapp");
+                        setOmnichannelTarget({
+                          entityType: "deal",
+                          entityId: activeDeal.id,
+                          name: activeDeal.contact
+                            ? `${activeDeal.contact.firstName} ${activeDeal.contact.lastName || ""}`.trim()
+                            : activeDeal.company?.name || activeDeal.title,
+                          company: activeDeal.company?.name,
+                          phone: activeDeal.contact?.phone || activeDeal.company?.phone,
+                          email: activeDeal.contact?.email || activeDeal.company?.email,
+                          topic: activeDeal.title,
+                          value: Number(activeDeal.value),
+                        });
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" /> WhatsApp Follow-Up
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOmnichannelTab("call");
+                        setOmnichannelTarget({
+                          entityType: "deal",
+                          entityId: activeDeal.id,
+                          name: activeDeal.contact
+                            ? `${activeDeal.contact.firstName} ${activeDeal.contact.lastName || ""}`.trim()
+                            : activeDeal.company?.name || activeDeal.title,
+                          company: activeDeal.company?.name,
+                          phone: activeDeal.contact?.phone || activeDeal.company?.phone,
+                          email: activeDeal.contact?.email || activeDeal.company?.email,
+                          topic: activeDeal.title,
+                          value: Number(activeDeal.value),
+                        });
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" /> Log VoIP Call
+                    </button>
+                    <button
+                      onClick={() => {
+                        setOmnichannelTab("email");
+                        setOmnichannelTarget({
+                          entityType: "deal",
+                          entityId: activeDeal.id,
+                          name: activeDeal.contact
+                            ? `${activeDeal.contact.firstName} ${activeDeal.contact.lastName || ""}`.trim()
+                            : activeDeal.company?.name || activeDeal.title,
+                          company: activeDeal.company?.name,
+                          phone: activeDeal.contact?.phone || activeDeal.company?.phone,
+                          email: activeDeal.contact?.email || activeDeal.company?.email,
+                          topic: activeDeal.title,
+                          value: Number(activeDeal.value),
+                        });
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" /> AI Email
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3.5 p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs">
                     <div>
                       <span className="text-[10px] uppercase font-bold text-slate-400 block">Deal Value</span>
@@ -1828,6 +1909,18 @@ export default function DealsPage() {
           </div>
         </div>
       )}
+
+      {/* Frappe / Krayin Omnichannel Modal */}
+      <OmnichannelModal
+        target={omnichannelTarget}
+        initialTab={omnichannelTab}
+        isBatteries={isBatteries}
+        onClose={() => setOmnichannelTarget(null)}
+        onLogged={(msg) => {
+          showToast(msg);
+          if (activeDeal) refreshActiveDeal(activeDeal.id);
+        }}
+      />
     </div>
   );
 }

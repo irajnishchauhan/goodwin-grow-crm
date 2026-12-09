@@ -1,8 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Building2, Plus, Search, Globe, Phone, Mail, X, Filter, User, Edit2, Trash2, Save, CheckSquare, Square } from "lucide-react";
-import { formatDate } from "@/lib/utils";
+import {
+  Building2,
+  Plus,
+  Search,
+  Globe,
+  Phone,
+  Mail,
+  X,
+  Filter,
+  User,
+  Edit2,
+  Trash2,
+  Save,
+  CheckSquare,
+  Square,
+  Download,
+  ChevronRight,
+  Users2,
+  Kanban,
+  FileSpreadsheet,
+} from "lucide-react";
+import { formatDate, formatCurrency } from "@/lib/utils";
 
 export default function CompaniesPage() {
   const [companies, setCompanies] = useState<any[]>([]);
@@ -29,6 +49,43 @@ export default function CompaniesPage() {
   const [editPhone, setEditPhone] = useState("");
   const [editAssignedOwnerId, setEditAssignedOwnerId] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Twenty-Style Company 360° Slideover
+  const [activeCompany, setActiveCompany] = useState<any | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  async function openCompany360(companyId: string) {
+    setLoadingDetail(true);
+    try {
+      const res = await fetch(`/api/companies/${companyId}`);
+      const data = await res.json();
+      if (data.success) setActiveCompany(data.data);
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  function exportCompaniesCSV() {
+    if (filtered.length === 0) return;
+    const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["Company Name", "Industry", "Website", "Phone", "Owner", "Contacts", "Deals"];
+    const rows = filtered.map((c) => [
+      esc(c.name),
+      esc(c.industry || ""),
+      esc(c.website || ""),
+      esc(c.phone || ""),
+      esc(c.assignedOwner?.fullName || "Unassigned"),
+      esc(c._count?.contacts || 0),
+      esc(c._count?.deals || 0),
+    ]);
+    const csv = "data:text/csv;charset=utf-8," + [headers.map(esc).join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const link = document.createElement("a");
+    link.href = encodeURI(csv);
+    link.download = `crm_companies_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
 
   useEffect(() => {
     fetchTeam();
@@ -236,13 +293,22 @@ export default function CompaniesPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Client Company</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={exportCompaniesCSV}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-xs cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Client Company</span>
+          </button>
+        </div>
       </div>
 
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -354,11 +420,17 @@ export default function CompaniesPage() {
                         )}
                       </button>
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-slate-900 flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 font-bold text-xs flex items-center justify-center border border-emerald-100">
-                        {c.name.charAt(0)}
-                      </div>
-                      <span>{c.name}</span>
+                    <td className="py-3.5 px-4 font-bold text-slate-900">
+                      <button
+                        onClick={() => openCompany360(c.id)}
+                        className="flex items-center gap-2.5 hover:text-emerald-700 transition cursor-pointer group/cname"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 font-bold text-xs flex items-center justify-center border border-emerald-100 shrink-0">
+                          {c.name.charAt(0)}
+                        </div>
+                        <span>{c.name}</span>
+                        <ChevronRight className="w-3 h-3 text-slate-300 group-hover/cname:text-emerald-600" />
+                      </button>
                     </td>
                     <td className="py-3.5 px-4 text-slate-600">{c.industry || "—"}</td>
                     <td className="py-3.5 px-4 text-emerald-600 font-medium">
@@ -594,6 +666,135 @@ export default function CompaniesPage() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Twenty-Style Company 360° Slideover */}
+      {(activeCompany || loadingDetail) && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex justify-end">
+          <div className="bg-white w-full max-w-xl h-full shadow-2xl border-l border-slate-200 flex flex-col">
+            <div className="p-5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white font-black flex items-center justify-center">
+                  {activeCompany ? activeCompany.name.charAt(0) : "C"}
+                </div>
+                <div>
+                  <h2 className="text-base font-black text-slate-900">
+                    {activeCompany ? activeCompany.name : "Loading Company..."}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {activeCompany?.industry || "Enterprise Account"} • {activeCompany?.assignedOwner?.fullName || "Unassigned"}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveCompany(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              {loadingDetail || !activeCompany ? (
+                <div className="py-12 text-center text-slate-400">Loading Company 360° Workspace...</div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Phone</span>
+                      <span className="font-semibold text-slate-800">{activeCompany.phone || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Website</span>
+                      <span className="font-semibold text-emerald-700 truncate block">{activeCompany.website || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Contacts</span>
+                      <span className="font-bold text-slate-900">{activeCompany.contacts?.length || 0}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Pipeline Value</span>
+                      <span className="font-extrabold text-emerald-700">
+                        {formatCurrency(
+                          (activeCompany.deals || []).reduce((s: number, d: any) => s + Number(d.value || 0), 0)
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                      <Users2 className="w-3.5 h-3.5 text-blue-600" /> Associated Contacts ({activeCompany.contacts?.length || 0})
+                    </h3>
+                    {activeCompany.contacts?.length > 0 ? (
+                      <div className="space-y-2">
+                        {activeCompany.contacts.map((ct: any) => (
+                          <div key={ct.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                            <div>
+                              <div className="font-bold text-slate-900">{ct.firstName} {ct.lastName}</div>
+                              <div className="text-[10px] text-slate-500">{ct.jobTitle || ct.email || "No email"}</div>
+                            </div>
+                            <span className="text-[11px] font-semibold text-slate-600">{ct.phone || "—"}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">
+                        No contacts linked to this company yet.
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                      <Kanban className="w-3.5 h-3.5 text-emerald-600" /> Pipeline Deals ({activeCompany.deals?.length || 0})
+                    </h3>
+                    {activeCompany.deals?.length > 0 ? (
+                      <div className="space-y-2">
+                        {activeCompany.deals.map((d: any) => (
+                          <div key={d.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                            <div>
+                              <div className="font-bold text-slate-900">{d.title}</div>
+                              <div className="text-[10px] text-slate-500">{d.stage?.name || d.status}</div>
+                            </div>
+                            <span className="font-extrabold text-emerald-700">{formatCurrency(Number(d.value))}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">
+                        No deals linked yet.
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-amber-600" /> Quotations ({activeCompany.quotations?.length || 0})
+                    </h3>
+                    {activeCompany.quotations?.length > 0 ? (
+                      <div className="space-y-2">
+                        {activeCompany.quotations.map((q: any) => (
+                          <div key={q.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                            <div>
+                              <div className="font-bold text-slate-900">{q.quoteNumber}</div>
+                              <div className="text-[10px] text-slate-500">{q.status} • {formatDate(q.createdAt)}</div>
+                            </div>
+                            <span className="font-bold text-slate-900">{formatCurrency(Number(q.totalAmount || 0))}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">
+                        No quotations generated yet.
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
