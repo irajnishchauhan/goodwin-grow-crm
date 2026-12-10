@@ -57,7 +57,8 @@ export async function POST(req: Request) {
       );
     }
 
-    if (typeof password !== "string" || password.length < 6) {
+    const trimmedPassword = typeof password === "string" ? password.trim() : "";
+    if (trimmedPassword.length < 6) {
       return NextResponse.json(
         { success: false, error: "Password must be at least 6 characters long." },
         { status: 400 }
@@ -83,11 +84,31 @@ export async function POST(req: Request) {
       );
     }
 
-    // Hash password and update user
-    const passwordHash = await hashPassword(password);
+    // Hash password and update user (case-insensitive safe)
+    const targetUser =
+      (await prisma.user.findUnique({ where: { email: resetRecord.email }, select: { id: true } })) ||
+      (await prisma.user.findFirst({
+        where: { email: { equals: resetRecord.email, mode: "insensitive" } },
+        select: { id: true },
+      }));
+
+    if (!targetUser) {
+      return NextResponse.json(
+        { success: false, error: "Account not found for this reset token." },
+        { status: 404 }
+      );
+    }
+
+    const passwordHash = await hashPassword(trimmedPassword);
     await prisma.user.update({
-      where: { email: resetRecord.email },
+      where: { id: targetUser.id },
       data: { passwordHash, isActive: true },
+    });
+
+    // Also activate any INVITED memberships for this user
+    await prisma.tenantMembership.updateMany({
+      where: { userId: targetUser.id, status: "INVITED" },
+      data: { status: "ACTIVE" },
     });
 
     // Delete used reset token
@@ -96,15 +117,9 @@ export async function POST(req: Request) {
     }).catch(() => {});
 
     // Invalidate active sessions to enforce fresh login with new credentials
-    const user = await prisma.user.findUnique({
-      where: { email: resetRecord.email },
-      select: { id: true },
-    });
-    if (user) {
-      await prisma.session.deleteMany({
-        where: { userId: user.id },
-      }).catch(() => {});
-    }
+    await prisma.session.deleteMany({
+      where: { userId: targetUser.id },
+    }).catch(() => {});
 
     return NextResponse.json({
       success: true,

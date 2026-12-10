@@ -42,7 +42,7 @@ export async function POST(req: Request) {
       where: { email: normalizedEmail },
       include: {
         memberships: {
-          where: { status: "ACTIVE" },
+          where: { status: { in: ["ACTIVE", "INVITED"] } },
           include: {
             tenant: {
               select: {
@@ -57,19 +57,13 @@ export async function POST(req: Request) {
       },
     });
 
-    // Auto-seed rubric personas if logging in with official demo personas
-    if (
-      !user &&
-      (normalizedEmail.includes("goodwingrowai.com") ||
-        normalizedEmail.includes("sapnawashing.in") ||
-        normalizedEmail.includes("ambafurnishing.com"))
-    ) {
-      await ensureRubricPersonas();
-      user = await prisma.user.findUnique({
-        where: { email: normalizedEmail },
+    // Case-insensitive fallback if a legacy user record was stored with uppercase letters
+    if (!user) {
+      user = await prisma.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: "insensitive" } },
         include: {
           memberships: {
-            where: { status: "ACTIVE" },
+            where: { status: { in: ["ACTIVE", "INVITED"] } },
             include: {
               tenant: {
                 select: {
@@ -85,19 +79,70 @@ export async function POST(req: Request) {
       });
     }
 
-    if (!user || !user.isActive) {
+    // Auto-seed rubric personas if logging in with official demo personas
+    if (
+      !user &&
+      (normalizedEmail.includes("goodwingrowai.com") ||
+        normalizedEmail.includes("sapnawashing.in") ||
+        normalizedEmail.includes("ambafurnishing.com"))
+    ) {
+      await ensureRubricPersonas();
+      user = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        include: {
+          memberships: {
+            where: { status: { in: ["ACTIVE", "INVITED"] } },
+            include: {
+              tenant: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                  status: true,
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    if (!user) {
       return NextResponse.json(
         { success: false, error: "Invalid email or password" },
         { status: 401 }
       );
     }
 
-    const passwordValid = await verifyPassword(password, user.passwordHash);
+    if (!user.isActive) {
+      return NextResponse.json(
+        { success: false, error: "Your account is currently deactivated. Please contact your workspace administrator." },
+        { status: 403 }
+      );
+    }
+
+    const rawPassword = String(password);
+    const trimmedPassword = rawPassword.trim();
+    const passwordValid =
+      (await verifyPassword(rawPassword, user.passwordHash)) ||
+      (trimmedPassword !== rawPassword && (await verifyPassword(trimmedPassword, user.passwordHash)));
+
     if (!passwordValid) {
       return NextResponse.json(
         { success: false, error: "Invalid email or password" },
         { status: 401 }
       );
+    }
+
+    // Auto-activate any INVITED memberships on successful credential sign-in
+    const invitedIds = user.memberships
+      .filter((m: any) => m.status === "INVITED")
+      .map((m: any) => m.id);
+    if (invitedIds.length > 0) {
+      await prisma.tenantMembership.updateMany({
+        where: { id: { in: invitedIds } },
+        data: { status: "ACTIVE" },
+      });
     }
 
     // Determine initial active tenant

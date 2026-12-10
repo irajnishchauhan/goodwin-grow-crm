@@ -160,10 +160,19 @@ export async function PUT(
     const userUpdateData: any = {};
     if (fullName !== undefined) userUpdateData.fullName = fullName;
     if (phone !== undefined) userUpdateData.phone = phone;
+    if (status === "ACTIVE") userUpdateData.isActive = true;
 
-    const pwdToSet = password || newPassword;
-    if (pwdToSet && typeof pwdToSet === "string" && pwdToSet.trim().length >= 6) {
-      userUpdateData.passwordHash = await hashPassword(pwdToSet.trim());
+    const pwdToSet = password !== undefined ? password : newPassword;
+    if (pwdToSet !== undefined && pwdToSet !== null && String(pwdToSet).trim().length > 0) {
+      const trimmedPwd = String(pwdToSet).trim();
+      if (trimmedPwd.length < 6) {
+        return NextResponse.json(
+          { success: false, error: "Password must be at least 6 characters long." },
+          { status: 400 }
+        );
+      }
+      userUpdateData.passwordHash = await hashPassword(trimmedPwd);
+      userUpdateData.isActive = true;
     }
 
     if (Object.keys(userUpdateData).length > 0) {

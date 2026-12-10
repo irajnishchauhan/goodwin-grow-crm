@@ -26,11 +26,16 @@ export async function POST(req: Request) {
       );
     }
 
-    // Check if user exists
-    const user = await prisma.user.findUnique({
-      where: { email: cleanEmail },
-      select: { id: true, email: true, fullName: true, isActive: true },
-    });
+    // Check if user exists (case-insensitive)
+    const user =
+      (await prisma.user.findUnique({
+        where: { email: cleanEmail },
+        select: { id: true, email: true, fullName: true, isActive: true },
+      })) ||
+      (await prisma.user.findFirst({
+        where: { email: { equals: cleanEmail, mode: "insensitive" } },
+        select: { id: true, email: true, fullName: true, isActive: true },
+      }));
 
     if (!user) {
       return NextResponse.json(

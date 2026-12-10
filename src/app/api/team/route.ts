@@ -192,12 +192,20 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Find or create user
-    let user = await prisma.user.findUnique({
-      where: { email: cleanEmail },
-    });
+    // 2. Find or create user (case-insensitive check)
+    let user =
+      (await prisma.user.findUnique({ where: { email: cleanEmail } })) ||
+      (await prisma.user.findFirst({ where: { email: { equals: cleanEmail, mode: "insensitive" } } }));
 
-    const explicitPassword = password || initialPassword;
+    const rawExplicit = password || initialPassword;
+    const explicitPassword = typeof rawExplicit === "string" && rawExplicit.trim().length > 0 ? rawExplicit.trim() : null;
+
+    if (explicitPassword && explicitPassword.length < 6) {
+      return NextResponse.json(
+        { success: false, error: "Password must be at least 6 characters long." },
+        { status: 400 }
+      );
+    }
 
     if (!user) {
       const passwordToHash = explicitPassword || "Goodwin@2026!";
@@ -211,15 +219,17 @@ export async function POST(req: Request) {
           isActive: true,
         },
       });
-    } else if (phone || fullName || explicitPassword) {
+    } else {
       const updateData: any = {
+        email: cleanEmail,
         fullName: fullName || user.fullName,
         phone: phone || user.phone,
+        isActive: true,
       };
       if (explicitPassword) {
         updateData.passwordHash = await hashPassword(explicitPassword);
       }
-      await prisma.user.update({
+      user = await prisma.user.update({
         where: { id: user.id },
         data: updateData,
       });
