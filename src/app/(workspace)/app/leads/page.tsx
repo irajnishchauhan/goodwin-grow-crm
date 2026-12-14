@@ -43,6 +43,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { mapCsvToLeadRows } from "@/lib/csv";
 import { OmnichannelModal, type OmnichannelTarget } from "@/components/crm/OmnichannelModal";
 
 const BATTERY_REQUIREMENTS = [
@@ -250,6 +251,7 @@ export default function LeadsPage() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importRawText, setImportRawText] = useState("");
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null);
   const [importResult, setImportResult] = useState<any | null>(null);
 
   // Bulk Selection State
@@ -844,43 +846,67 @@ export default function LeadsPage() {
 
     setImporting(true);
     setImportResult(null);
+    setImportProgress(null);
 
     try {
-      const lines = importRawText.trim().split("\n");
-      const rowsToImport = lines.slice(1).map((line) => {
-        const parts = line.split(",").map((p) => p.trim());
-        return {
-          firstName: parts[0] || "Prospect",
-          lastName: parts[1] || "Lead",
-          companyName: parts[2] || null,
-          email: parts[3] || null,
-          phone: parts[4] || null,
-          source: parts[5] || "CSV Import",
-          serviceRequired: parts[6] || serviceOptions[0],
-          dealValue: Number(parts[7]) || 100000,
-          priority: parts[8] || "MEDIUM",
-          score: Number(parts[9]) || 60,
-        };
+      const rowsToImport = mapCsvToLeadRows(importRawText, {
+        defaultService: serviceOptions[0],
       });
 
-      const res = await fetch("/api/leads/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leads: rowsToImport }),
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        setImportResult(data.data);
-        showToast(`Imported ${data.data?.count || rowsToImport.length} leads`);
-        fetchLeads();
-      } else {
-        showToast(data.error || "Failed to import leads", "error");
+      if (rowsToImport.length === 0) {
+        showToast("No valid lead rows found in CSV", "error");
+        return;
       }
+
+      const CHUNK_SIZE = 200;
+      let totalImported = 0;
+      let totalSkipped = 0;
+      setImportProgress({ done: 0, total: rowsToImport.length });
+
+      for (let i = 0; i < rowsToImport.length; i += CHUNK_SIZE) {
+        const chunk = rowsToImport.slice(i, i + CHUNK_SIZE);
+        const res = await fetch("/api/leads/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ leads: chunk }),
+        });
+
+        let data: any = null;
+        try {
+          data = await res.json();
+        } catch {
+          data = { success: false, error: `Server returned status ${res.status}` };
+        }
+
+        if (!res.ok || !data?.success) {
+          if (totalImported > 0) {
+            setImportResult({ count: totalImported, importedCount: totalImported, skippedCount: totalSkipped });
+            fetchLeads();
+          }
+          showToast(data?.error || `Import failed at row ${i + 1}`, "error");
+          return;
+        }
+
+        totalImported += data.data?.importedCount ?? data.data?.count ?? 0;
+        totalSkipped += data.data?.skippedCount ?? 0;
+        setImportProgress({
+          done: Math.min(i + chunk.length, rowsToImport.length),
+          total: rowsToImport.length,
+        });
+      }
+
+      setImportResult({ count: totalImported, importedCount: totalImported, skippedCount: totalSkipped });
+      showToast(
+        totalSkipped > 0
+          ? `Imported ${totalImported} leads (${totalSkipped} duplicates skipped)`
+          : `Imported ${totalImported} leads`
+      );
+      fetchLeads();
     } catch {
       showToast("Error processing import", "error");
     } finally {
       setImporting(false);
+      setImportProgress(null);
     }
   }
 
@@ -1026,19 +1052,19 @@ export default function LeadsPage() {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 ${
+          className={`fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 ${
             toast.type === "error"
               ? "bg-rose-900 text-rose-50 border-rose-700"
               : "bg-slate-900 text-emerald-100 border-emerald-700"
           }`}
         >
           {toast.type === "error" ? (
-            <AlertTriangle className="w-4 h-4 text-rose-400" />
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
           )}
-          <span>{toast.text}</span>
-          <button onClick={() => setToast(null)} className="ml-2 opacity-70 hover:opacity-100">
+          <span className="break-words line-clamp-4">{toast.text}</span>
+          <button onClick={() => setToast(null)} className="ml-2 shrink-0 opacity-70 hover:opacity-100">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -3033,7 +3059,10 @@ export default function LeadsPage() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     <span>Import Completed</span>
                   </div>
-                  <div>• Successfully Created: {importResult.count} leads</div>
+                  <div>• Successfully Created: {importResult.importedCount ?? importResult.count ?? 0} leads</div>
+                  {(importResult.skippedCount ?? 0) > 0 && (
+                    <div>• Duplicates Skipped: {importResult.skippedCount}</div>
+                  )}
                 </div>
               )}
 
@@ -3050,7 +3079,11 @@ export default function LeadsPage() {
                   disabled={importing}
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition disabled:opacity-50 cursor-pointer"
                 >
-                  {importing ? "Importing..." : "Process Import"}
+                  {importing
+                    ? importProgress
+                      ? `Importing ${importProgress.done}/${importProgress.total}...`
+                      : "Importing..."
+                    : "Process Import"}
                 </button>
               </div>
             </form>
